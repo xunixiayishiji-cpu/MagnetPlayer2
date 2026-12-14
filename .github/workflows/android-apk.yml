@@ -2,52 +2,86 @@ name: Build MagnetPlayer APK
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: 构建 MagnetPlayer APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      # 1. 获取 GitHub 仓库
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source ZIP
-        run: |
-          unzip -o MagnetPlayer-CloudBuild-Source.zip -d project
-          ROOT_DIR="$(find "$GITHUB_WORKSPACE/project" -type f \( -name settings.gradle -o -name settings.gradle.kts -o -name settings.gradle.dcl \) -print -quit | xargs -r dirname)"
-          if [ -z "$ROOT_DIR" ]; then
-            echo "Cannot find Gradle project root"
-            find project -maxdepth 5 -type f | head -80
-            exit 1
-          fi
-          echo "PROJECT_DIR=$ROOT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $ROOT_DIR"
+      # 2. 安装 JDK 17
+      - name: Set up JDK 17
+        id: jdk
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-    
+      # 3. 安装 Gradle 8.11.1
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Build APK
+      # 4. 解压源码并自动寻找 Gradle 项目根目录
+      - name: Extract source ZIP
+        shell: bash
         run: |
+          if [ ! -f "MagnetPlayer-CloudBuild-Source.zip" ]; then
+            echo "ERROR: Source ZIP file not found!"
+            ls -la
+            exit 1
+          fi
+
+          mkdir -p project
+          unzip -o MagnetPlayer-CloudBuild-Source.zip -d project
+
+          ROOT_DIR="$(find "$GITHUB_WORKSPACE/project" -type f \( \
+            -name settings.gradle \
+            -o -name settings.gradle.kts \
+            -o -name settings.gradle.dcl \
+          \) -print -quit | xargs -r dirname)"
+
+          if [ -z "$ROOT_DIR" ]; then
+            echo "ERROR: Cannot find Gradle project root!"
+            find project -maxdepth 5 -type f | head -100
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$ROOT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $ROOT_DIR"
+
+      # 5. 使用 JDK 17 执行构建
+      - name: Build APK
+        env:
+          JAVA_HOME: ${{ steps.jdk.outputs.path }}
+        shell: bash
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+
+          echo "===== Java version ====="
+          java -version
+
+          echo "===== Gradle version ====="
+          gradle --version
+
           cd "$PROJECT_DIR"
-          gradle --no-daemon :app:assembleDebug
 
+          echo "===== Building APK ====="
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Build APK
-        run: |
-          chmod +x "$PROJECT_DIR/gradlew"
-          "$PROJECT_DIR/gradlew" --no-daemon :app:assembleDebug
-
+      # 6. 上传编译好的 APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MagnetPlayer-debug-apk
+          name: MagnetPlayer-debug-APK
           path: project/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 7
