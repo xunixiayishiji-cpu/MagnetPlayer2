@@ -28,11 +28,17 @@ jobs:
           echo "PROJECT_DIR=$ROOT_DIR" >> "$GITHUB_ENV"
           echo "Found project: $ROOT_DIR"
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+    
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          gradle-version: "8.11.1"
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon :app:assembleDebug
+
 
       - name: Build APK
         run: |
